@@ -1,0 +1,247 @@
+---
+title: "StatisticalReasoning3_multiple_regression_and_DAGs"
+author: "Yeonu&Leah"
+format: pdf
+editor: visual
+---
+
+```{r}
+# Run this to install some data packages
+#devtools::install_github("rmcelreath/rethinking")
+
+library(rethinking)
+
+library(brms) # for statistics
+library(tidyverse) # for data wrangling
+```
+
+### Q1.1
+
+![](images/clipboard-2423729056.png)
+
+dag { bb="-4.639,-4.625,4.647,4.624" A \[pos="-2.421,-2.979"\] B \[pos="-2.430,-0.676"\] C \[pos="-0.301,-1.546"\] U \[latent,pos="-4.289,-1.613"\] X \[exposure,pos="-3.624,1.559"\] Y \[outcome,pos="-1.235,1.545"\] A -\> C A -\> U C -\> B C -\> Y U -\> B U -\> X X -\> Y }
+
+### Q1.2
+
+-   U ← A → C
+
+-   X ← U → B
+
+-   B ← C → Y
+
+### Q1.3
+
+-   U → B ← C
+
+-   X → Y ← C
+
+### Q1.4
+
+![](images/clipboard-3591306929.png)
+
+dag { bb="-3.495,-2.872,3.418,4.197" A \[pos="-1.255,-1.921"\] B \[pos="-1.222,1.128"\] C \[pos="0.242,0.586"\] U \[latent,pos="-2.974,0.207"\] V \[latent,pos="1.426,2.192"\] X \[exposure,pos="-2.151,2.785"\] Y \[outcome,pos="-0.179,2.918"\] A -\> C A -\> U C -\> B C -\> Y U -\> B U -\> X V -\> C V -\> Y X -\> Y }
+
+### Q1.5
+
+-   X\<-U\<-A-\>C-\>Y
+
+-   X\<-U-\>B\<-C-\>Y
+
+-   X\<-U\<-A-\>C\<-V-\>Y
+
+-   X\<-U\<-B\<-C\<-V-\>Y
+
+-   X-\>Y
+
+### Q1.6
+
+-   X\<-U\<-A-\>C-\>Y
+
+-   X\<-U\<-A-\>C\<-V-\>Y
+
+-   X\<-U\<-B\<-C\<-V-\>Y
+
+### Q1.7
+
+A, V
+
+## 2. Foxes
+
+```{r}
+# Load in the fox data
+data(foxes)
+```
+
+```{r}
+# Check out the fox data
+?foxes
+head(foxes)
+```
+
+### Q2.1
+
+-   Fork1: weight\<-avgfood-\>groupsize
+
+-   pipe1: area-\>avgfood-\>groupsize-\>weight
+
+-   pipe2: area-\>avgfood-\>weight
+
+-   collider1: avgfood-\>weight\<-groupsize
+
+```{r}
+fox_dat <- foxes %>%
+  as_tibble() %>%
+  select(area, avgfood, weight, groupsize) %>%
+  mutate(across(everything(), standardize))
+```
+
+```{r}
+n <- 1000
+priorsims <- tibble(group = seq_len(n),
+       alpha = rnorm(n, 0, 0.2), # prior for alpha
+       beta = rnorm(n, 0, 2)) %>% # prior for beta
+  expand(nesting(group, alpha, beta), # the expand function gives us all possible combinations of the arguments
+         area = seq(from = -2, to = 2, length.out = 100)) %>% # set up a range of areas
+  mutate(weight = alpha + beta * area) # calculate weight from the parameters and area
+```
+
+```{r}
+ggplot(priorsims, aes(x = area, y = weight, group = group)) +
+  geom_line(alpha = 1 / 10) +
+  labs(x = "Standardized Area", y = "Standardized Weight")
+```
+
+### Q2.2
+
+4kg
+
+### Q2.3
+
+12kg
+
+### Q2.4
+
+```{r}
+#Calculate the mean and sd of weight
+mean_w<-mean(foxes$weight)
+sd_w<-sd(foxes$weight)
+
+#Standardize
+min_z<-(4-mean_w)/sd_w
+max_z<-(12-mean_w)/sd_w
+
+ggplot(priorsims, aes(x = area, y = weight, group = group)) +
+  geom_line(alpha = 1 / 10) +
+# Adding the min and max weight lines
+  geom_hline(yintercept = c(min_z, max_z), 
+             color = "red", linetype = "dashed", linewidth = 0.5) +
+  labs(x = "Standardized Area", y = "Standardized Weight")
+```
+
+### Q2.5
+
+We estimate the maximum weight of foxes well. However, minimum weight of foxes seems large
+
+### Q2.6
+
+```{r}
+n <- 1000
+priorsims <- tibble(group = seq_len(n),
+       alpha = rnorm(n, 0, 0.1), # prior for alpha
+       beta = rnorm(n, 0, 1)) %>% # prior for beta
+  expand(nesting(group, alpha, beta), # the expand function gives us all possible combinations of the arguments
+         area = seq(from = -2, to = 2, length.out = 100)) %>% # set up a range of areas
+  mutate(weight = alpha + beta * area) # calculate weight from the parameters and area
+```
+
+```{r}
+#Calculate the mean and sd of weight
+mean_w<-mean(foxes$weight)
+sd_w<-sd(foxes$weight)
+
+#Standardize
+min_z<-(1-mean_w)/sd_w
+max_z<-(10-mean_w)/sd_w
+
+ggplot(priorsims, aes(x = area, y = weight, group = group)) +
+  geom_line(alpha = 1 / 10) +
+# Adding the min and max weight lines
+  geom_hline(yintercept = c(min_z, max_z), 
+             color = "red", linetype = "dashed", linewidth = 0.5) +
+  labs(x = "Standardized Area", y = "Standardized Weight")
+```
+
+### Run models
+
+```{r}
+food_on_area <- brm(avgfood ~ 1 + area, 
+                    data = fox_dat, 
+                    family = gaussian,
+                    # Here we set the priors that we investigated earlier
+                    prior = c(prior(normal(0, 0.2), class = Intercept),
+                              prior(normal(0, 2), class = b,),
+                              prior(exponential(1), class = sigma)),
+                    iter = 4000, warmup = 2000, chains = 4, cores = 4, seed = 1234,
+                    file = "output/food_on_area")
+```
+
+```{r}
+summary(food_on_area)
+```
+
+### Q2.7
+
+```{r}
+food_on_weight <- brm(weight ~ 1 + avgfood, 
+                    data = fox_dat, 
+                    family = gaussian,
+                    # Here we set the priors that we investigated earlier
+                    prior = c(prior(normal(0, 0.2), class = Intercept),
+                              prior(normal(0, 2), class = b,),
+                              prior(exponential(1), class = sigma)),
+                    iter = 4000, warmup = 2000, chains = 4, cores = 4, seed = 1234,
+                    file = "output/food_on_weight")
+```
+
+```{r}
+summary(food_on_weight)
+```
+
+Food make foxes lighter! It's unexpected, because food usually make animals heavier..!
+
+### Q2.8
+
+We should condition this graph for groupsize, because groupsize is affected by avgfood and affects weight.
+
+### Q2.9
+
+We think that the larger the group size the lower the weight, since the food would be shared among a larger amount of foxes.
+
+```{r}
+group_on_weight <- brm(weight ~ 1 + groupsize, 
+                       data = fox_dat, 
+                       family = gaussian,
+                       prior = c(prior(normal(0, 0.2), class = Intercept),
+                                 prior(normal(0, 0.5), class = b,),
+                                 prior(exponential(1), class = sigma)),
+                       iter = 4000, warmup = 2000, chains = 4, cores = 4, seed = 1234,
+                       file = "output/group_on_weight")
+```
+
+```{r}
+summary(group_on_weight)
+```
+
+### Q2.10a
+
+avgfood has positive effect to weight.
+
+groupsize has negative effect to weight.
+
+### Q2.10b
+
+Now interpretation show that avgfood has positive effect to weight, not negative. Also, The negative effect of groupsize to weight became bigger.
+
+### Q2.10c
+
+When there is more food, there will be more foxes, splitting up the food among each other, making it seem like an increase in food in an area has no effect on weight, when in reality it has a big effect, which is just cancelled out by an increase in the number of foxes.
